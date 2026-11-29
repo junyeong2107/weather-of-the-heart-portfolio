@@ -80,13 +80,13 @@ YAML·환경변수 설정과 AWS Amplify 프론트엔드 배포는 사용자 제
 
 ### 요청 처리 흐름
 
-1. 광장과 사용자가 실제로 존재하는지 확인합니다.
-2. 완료된 광장인지 검사합니다.
-3. 일반 사용자의 광장 중복 참여 여부를 검사합니다.
-4. 광장 설정에 따라 같은 오브젝트의 중복 사용 여부를 검사합니다.
-5. 현재 참여 수가 광장의 `maxObjects`에 도달했는지 검사합니다.
-6. 감정·날씨·오브젝트·위치 정보를 `PlazaEntry`로 저장합니다.
-7. 저장 트랜잭션 안에서 완료 검사 이벤트를 발행합니다.
+1. `PlazaController.createEntry()`는 경로의 `plazaId`와 인증된 사용자의 `currentUser.id()`를 서비스에 넘깁니다. 사용자 ID는 요청 본문이 아니라 인증 정보에서 가져옵니다.
+2. `PlazaService.createEntry()`는 먼저 광장을 조회합니다. 광장이 없거나 이미 완료됐다면 사용자 조회 전에 요청을 거절합니다.
+3. 사용자 조회 후, 관리자 계정이 아니라면 `existsByPlazaIdAndOwnerId(plazaId, owner.getId())`로 같은 광장에 이미 참여했는지 확인합니다. 중복이면 `PLAZA_ALREADY_JOINED`로 끝나고 저장이나 완료 검사 이벤트 발행으로 이어지지 않습니다.
+4. 일반 사용자에게는 광장 설정에 따라 오브젝트 중복 여부도 검사합니다. 그다음 관리자 여부와 관계없이 `maxObjects` 정원에 도달했는지 확인합니다.
+5. 검사를 통과하면 감정·날씨·오브젝트·위치 정보를 `PlazaEntry`로 저장하고, 같은 트랜잭션 안에서 `PlazaEntryCreatedEvent`를 발행합니다. 완료 처리는 커밋 이후 별도로 진행합니다.
+
+[컨트롤러의 ID 전달](https://github.com/guddlrdl123/WeatherOfTheHeart-/blob/40a127ecd8baf8b110a438e9ef1a858a0bf6e77b/backend/src/main/java/com/woth/backend/plaza/PlazaController.java#L121-L139) · [서비스의 검사·저장 순서](https://github.com/guddlrdl123/WeatherOfTheHeart-/blob/40a127ecd8baf8b110a438e9ef1a858a0bf6e77b/backend/src/main/java/com/woth/backend/plaza/PlazaService.java#L186-L233)
 
 현재 서비스의 핵심 검증은 다음과 같습니다.
 
