@@ -5,7 +5,7 @@
 > [!NOTE]
 > 이 저장소는 4인 팀 프로젝트에서 김준영이 담당한 백엔드 개발과 AWS 배포 기여를 정리한 **문서형 포트폴리오**입니다. 전체 소스 코드는 [원본 팀 저장소](https://github.com/guddlrdl123/WeatherOfTheHeart-)에 있으며, 다른 팀원의 작업을 개인 저장소로 복제하지 않았습니다.
 
-**빠른 탐색** · [실행·배포 안내](docs/RUN_GUIDE.md) · [최신 점검 근거](docs/README_AUDIT.md) · [쉬운 프로젝트 회고](docs/PROJECT_REVIEW.md) · [담당 기능 상세](docs/MY_CONTRIBUTIONS.md) · [시스템·배포 구조](docs/ARCHITECTURE.md) · [전체 ERD](https://github.com/guddlrdl123/WeatherOfTheHeart-/blob/main/docs/db-erd.md) · [수상 증빙](#수상-및-증빙) · [검증 현황과 한계](#검증-현황과-기술적-한계)
+**빠른 탐색** · [실행·배포 안내](docs/RUN_GUIDE.md) · [최신 점검 근거](docs/README_AUDIT.md) · [쉬운 프로젝트 회고](docs/PROJECT_REVIEW.md) · [담당 기능 상세](docs/MY_CONTRIBUTIONS.md) · [시스템·배포 구조](docs/ARCHITECTURE.md) · [전체 ERD](https://github.com/guddlrdl123/WeatherOfTheHeart-/blob/main/docs/db-erd.md) · [개발 과정 AI 활용](#개발-과정에서-ai를-활용한-방법) · [수상 증빙](#수상-및-증빙) · [검증 현황과 한계](#검증-현황과-기술적-한계)
 
 **핵심 코드 바로가기** · [광장 완료 처리](https://github.com/guddlrdl123/WeatherOfTheHeart-/blob/main/backend/src/main/java/com/woth/backend/plaza/PlazaCompletionService.java) · [AI 이미지 프롬프트](https://github.com/guddlrdl123/WeatherOfTheHeart-/blob/main/backend/src/main/java/com/woth/backend/plaza/PlazaImagePromptBuilder.java) · [S3 이미지 저장](https://github.com/guddlrdl123/WeatherOfTheHeart-/blob/main/backend/src/main/java/com/woth/backend/storage/S3ImageStorageService.java) · [백엔드 배포 워크플로](https://github.com/guddlrdl123/WeatherOfTheHeart-/blob/main/.github/workflows/deploy-backend.yml)
 
@@ -209,6 +209,24 @@ flowchart TB
 프론트엔드는 AWS Amplify에 배포했습니다. 현재 원본 소스는 React·Vite이며 `npm ci` → `npm run build`로 `frontend/dist`를 생성합니다. Amplify의 재현용 빌드 설정은 `appRoot: frontend`, 산출물 `dist`로 정리했습니다. 당시 콘솔 설정 원본은 저장소에 없으므로, 실제 배포 경험과 재현용 설정 예시는 구분합니다. 프로젝트 종료 후에는 유지 비용을 줄이기 위해 AWS 배포 리소스를 정리했습니다.
 
 구조와 시퀀스 다이어그램은 [시스템 및 배포 구조](docs/ARCHITECTURE.md)에 정리했습니다.
+
+## 개발 과정에서 AI를 활용한 방법
+
+코드 초안을 작성할 때 AI를 적극 활용했습니다. 초안의 동작을 읽어 파악한 뒤 프로젝트 흐름에 맞게 수정했습니다. 아래 문답은 광장 완료 처리 코드를 바탕으로 정리한 회고입니다. 개발 과정에서 쓴 AI 도구와 서비스 기능으로 연동한 OpenAI API는 구분합니다.
+
+### Q. AI에는 어떤 질문을 했나요?
+
+**질문 예시(당시 대화 원문이 아닌 회고):** “광장 참여 글은 바로 저장하고, AI 이미지 생성은 나중에 처리하려면 Spring에서 어디를 나누는 게 좋을까? 별도 작업이 방금 저장한 글까지 읽으려면 언제 시작해야 할까?”
+
+참여 API가 반환해야 하는 것은 글의 저장 결과이고, 이미지와 편지는 그 이후에 만들어도 됩니다. 그래서 저장과 완료 처리를 서로 다른 흐름으로 나눴습니다.
+
+### Q. 왜 `AFTER_COMMIT`과 `@Async`를 같이 썼나요?
+
+`@Async`는 완료 작업을 참여 요청에서 분리하지만, 글 저장이 끝났다는 보장은 하지 않습니다. 저장이 확정되기 전에 완료 작업이 글 수를 읽으면 방금 저장한 글이 집계에 빠질 수 있습니다. 그래서 `PlazaService`에서 저장 이벤트를 발행하고, `PlazaCompletionService`는 `AFTER_COMMIT`으로 저장 성공이 확정된 뒤 이벤트를 받도록 구성했습니다.
+
+### Q. 완료 조건부터 편지 전달까지 코드는 어떻게 이어지나요?
+
+별도 트랜잭션에서 광장과 참여 글을 다시 조회합니다. 정원에 못 미치면 종료하고, 방장이 직접 종료할 때는 정원 검사를 건너뜁니다. 완료 처리로 넘어가면 AI 이미지를 생성해 S3에 업로드하고, 업로드가 성공한 경우 결과 URL을 편지에 연결합니다. 이 방식은 앱 내부 비동기 처리라 서버 재시작 시 중단된 작업을 자동으로 이어서 처리하지 못합니다.
 
 ## 문제 해결 경험
 
