@@ -175,16 +175,21 @@ sequenceDiagram
     participant DB as MySQL
     participant PCS as 완료 서비스
     FE->>PC: 광장 참여 요청
-    PC->>PS: createEntry
-    PS->>DB: 사용자와 정원·중복 확인
-    PS->>DB: 참여 글 저장
-    PS->>PS: PlazaEntryCreatedEvent 발행
-    DB-->>PS: 트랜잭션 커밋
-    par 저장 응답
-        PS-->>PC: 저장 결과
-        PC-->>FE: API 응답
-    and 커밋 이후 작업
-        PS-->>PCS: AFTER_COMMIT + Async
+    PC->>PS: createEntry(plazaId, 인증 사용자 ID를 담은 요청)
+    PS->>DB: 광장 조회 후 완료 상태 확인
+    PS->>DB: 사용자 조회 및 중복·정원 검사
+    alt 검사 통과
+        PS->>DB: 참여 글 저장
+        PS->>PS: 트랜잭션 안에서 완료 검사 이벤트 발행
+        Note over PS,DB: 참여 글 저장 트랜잭션 커밋
+        par 저장 응답
+            PS-->>PC: 저장 결과
+            PC-->>FE: API 응답
+        and 커밋 이후 작업
+            PS-->>PCS: AFTER_COMMIT + Async
+        end
+    else 검사 실패
+        PS-->>PC: 예외 (참여 글 저장·이벤트 발행 없음)
     end
 ```
 
