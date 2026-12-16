@@ -4,7 +4,7 @@
 
 - 원본 저장소: [guddlrdl123/WeatherOfTheHeart-](https://github.com/guddlrdl123/WeatherOfTheHeart-)
 - 전체 데이터 모델: [원본 저장소 DB ERD](https://github.com/guddlrdl123/WeatherOfTheHeart-/blob/main/docs/db-erd.md)
-- 기술 설정 재확인: 2026년 10월 1일, 원본 `main` 커밋 [`40a127e`](https://github.com/guddlrdl123/WeatherOfTheHeart-/commit/40a127ecd8baf8b110a438e9ef1a858a0bf6e77b)
+- 기술 설정 재확인: 2026년 12월 17일 (최초 상세 점검: 2026년 10월 1일), 원본 `main` 커밋 [`40a127e`](https://github.com/guddlrdl123/WeatherOfTheHeart-/commit/40a127ecd8baf8b110a438e9ef1a858a0bf6e77b)
 - 실행 안내: [로컬 실행과 AWS 배포](RUN_GUIDE.md) · [이번 점검 근거](README_AUDIT.md)
 - 프로젝트 형태: 4인 팀 프로젝트
 - 김준영 담당: Java 백엔드, 광장 완료·AI 이미지 흐름, S3 저장, GitHub Actions·YAML·환경변수 구성, Elastic Beanstalk 백엔드 배포, AWS Amplify 프론트엔드 배포
@@ -190,6 +190,16 @@ sequenceDiagram
 
 이벤트는 트랜잭션 안에서 발행되지만 완료 리스너가 `AFTER_COMMIT` 단계에 연결돼, AI 작업은 DB 커밋 이후 시작합니다.
 
+### API·데이터 검증 범위
+
+| 경로 | 처리 |
+| --- | --- |
+| `POST /api/plazas/{plazaId}/entries` | 광장·사용자 확인 → 중복 참여·오브젝트·정원 확인 → 참여 글 저장 및 이벤트 발행 |
+| `GET /api/plazas/{plazaId}/entries` | 광장별 참여 글 조회 |
+| `PATCH /api/plazas/{plazaId}/complete` | 방장 권한 확인 → 완료 상태 기록 → `forceComplete` 이벤트 발행 |
+
+[PlazaController](https://github.com/guddlrdl123/WeatherOfTheHeart-/blob/main/backend/src/main/java/com/woth/backend/plaza/PlazaController.java)와 [PlazaService](https://github.com/guddlrdl123/WeatherOfTheHeart-/blob/main/backend/src/main/java/com/woth/backend/plaza/PlazaService.java) 기준입니다. 이 표는 팀 코드의 현재 흐름이며 컨트롤러 전체를 개인이 직접 구현했다는 의미가 아닙니다.
+
 ## 6. 광장 완료 시퀀스
 
 ```mermaid
@@ -202,14 +212,20 @@ sequenceDiagram
     PCS->>DB: 완료 조건과 참여 데이터 조회
     alt 완료 조건 충족 또는 방장 종료
         PCS->>PCS: 프롬프트와 수신자 확정
-        PCS->>DB: imageGenerating 진행 상태 확인·변경
-        PCS->>AI: 이미지 생성 요청
-        AI-->>PCS: 이미지 data URL
-        PCS->>S3: 이미지 업로드
-        S3-->>PCS: 이미지 URL
-        PCS->>MB: 완성 편지 저장 요청
-        MB->>DB: 수신자별 중복 검사 후 저장
-        PCS->>DB: 생성 진행 상태 해제
+        PCS->>DB: 별도 트랜잭션에서 진행 상태 확인·변경
+        alt 생성 시작 가능
+            PCS->>AI: 이미지 생성 요청
+            AI-->>PCS: 이미지 data URL 또는 실패
+            opt 이미지 데이터 존재
+                PCS->>S3: 이미지 업로드
+                S3-->>PCS: URL 또는 실패
+            end
+            PCS->>MB: S3 URL 또는 원본 data URL 또는 이미지 없음
+            MB->>DB: 새 트랜잭션에서 수신자별 중복 검사 후 저장
+            PCS->>DB: finally에서 생성 진행 상태 해제
+        else 이미 생성 중 등
+            PCS->>PCS: 작업 종료
+        end
     else 완료 조건 미충족
         PCS->>PCS: 작업 종료
     end
@@ -223,6 +239,8 @@ sequenceDiagram
 - 이미지 프롬프트 입력 상한: 30개
 - 중복 실행 제어: `imageGenerating`
 - 중복 편지 제어: `receiverId + plazaId` 존재 검사
+
+위의 상태 확인과 존재 검사는 조회 후 변경·저장하는 애플리케이션 수준의 제어입니다. 원자적 DB 잠금이나 영속 작업 큐를 구현한 것은 아니므로 동시 실행 및 서버 종료 복구가 추가 개선 대상입니다.
 
 ## 7. AI 이미지 처리 구조
 
